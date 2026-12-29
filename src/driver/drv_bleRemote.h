@@ -7,8 +7,9 @@
 #define BLEREMOTE_PAYLOAD_LEN 26
 
 typedef struct {
-	uint16_t counter;	// increments on every physical press
+	uint8_t counter;	// increments on every press, and about 4 times a second while held
 	uint8_t command;	// button code
+	uint8_t held;		// 0 for a press, 1 for the messages sent while a button is held
 	uint8_t scrambleOK;	// scrambled copy of MAC/counter/command agrees
 } bleRemoteFrame_t;
 

@@ -5,16 +5,19 @@
 // are disguised as a "16-bit service UUID list" (AD type 0x02 or 0x03):
 //   0..1   71 5A   header
 //   2..3   20 D8   constant in all captures (D8 is the scramble key)
-//   4              command ^ counter ^ 0x18
+//   4              byte 25 ^ counter ^ 0x18 (0x98 while held)
 //   5..7           MAC bytes 2,1,0 ^ D8 ^ counter
 //   8..13          constants ^ D8 ^ counter
 //   14..17 00
-//   18..19         press counter, little endian
+//   18             counter, wraps after 255 and restarts at 0 after some seconds of idle
+//   19             00, or roughly the seconds held
 //   20..21 D9 73   constant
 //   22..23 00
-//   24     07      constant
-//   25             command (button)
-// Reverse engineered from one remote, so only the header, zero and 07 bytes are required to match.
+//   24     07      press, 08 while held
+//   25             command (button), ^ 0x7F while held
+// A held button first sends a normal press. After 2 seconds the held messages follow, and the
+// counter then rises about 4 times a second until release.
+// Reverse engineered from one remote, so only the header, zero and 07/08 bytes are required to match.
 #include "../obk_config.h"
 
 #if ENABLE_DRIVER_BLEREMOTE
@@ -28,9 +31,17 @@
 #include "../hal/hal_ota.h"
 #include "drv_bleRemote.h"
 
+#if ENABLE_LED_BASIC
+void apply_smart_light();
+#endif
+
 // Same press repeated within this time is ignored
 #define BLEREMOTE_REPEAT_MS 3000
 #define BLEREMOTE_QUEUE 8
+// No held message for this long means that the button was released
+#define BLEREMOTE_HOLD_TIMEOUT_MS 1200
+// Most counter steps to make up for when held messages were missed
+#define BLEREMOTE_HOLD_MAX_STEPS 6
 
 // WiFi and BLE share one radio and WiFi always comes first, otherwise scanning can keep the
 // device off the network and out of reach. Scanning starts only after WiFi has been up for a while.
@@ -99,6 +110,12 @@ static int g_lastRssi;
 static unsigned int g_lastTime;
 static uint32_t g_presses;
 
+static uint8_t g_bHolding;
+static uint8_t g_holdCounter, g_holdCommand;
+static unsigned int g_holdTime;
+static int g_ramp; // brightness percent still to be applied, signed
+static uint8_t g_bRampActive, g_rampTick;
+
 static const char *BLERemote_ButtonName(int code) {
 	int i;
 	for (i = 0; i < (int)(sizeof(g_buttons) / sizeof(g_buttons[0])); i++) {
@@ -119,12 +136,13 @@ int BLERemote_ParseAdv(const uint8_t *adv, int len, const uint8_t *mac, bleRemot
 			return 0;
 		if ((adv[i + 1] == 0x02 || adv[i + 1] == 0x03) && l == BLEREMOTE_PAYLOAD_LEN + 1
 			&& p[0] == 0x71 && p[1] == 0x5A
-			&& !(p[14] | p[15] | p[16] | p[17] | p[22] | p[23]) && p[24] == 0x07) {
+			&& !(p[14] | p[15] | p[16] | p[17] | p[22] | p[23]) && (p[24] == 0x07 || p[24] == 0x08)) {
 			uint8_t c = p[18];
 			uint8_t k = p[3] ^ c;
-			out->counter = p[18] | (p[19] << 8);
-			out->command = p[25];
-			out->scrambleOK = p[4] == (uint8_t)(p[25] ^ c ^ 0x18)
+			out->held = p[24] == 0x08;
+			out->counter = c;
+			out->command = out->held ? p[25] ^ 0x7F : p[25];
+			out->scrambleOK = p[4] == (uint8_t)(p[25] ^ c ^ (out->held ? 0x98 : 0x18))
 				&& p[5] == (uint8_t)(mac[2] ^ k)
 				&& p[6] == (uint8_t)(mac[1] ^ k)
 				&& p[7] == (uint8_t)(mac[0] ^ k);
@@ -169,6 +187,74 @@ static void BLERemote_DefaultAction(int code) {
 #endif
 }
 
+// Ends a brightness ramp. Only this publishes the new value, to keep MQTT quiet during the ramp.
+static void BLERemote_StopRamp() {
+	g_ramp = 0;
+#if ENABLE_LED_BASIC
+	if (g_bRampActive)
+		LED_SetDimmer((int)LED_GetDimmer());
+#endif
+	g_bRampActive = 0;
+}
+
+// Every quick tick (25 ms). Spreads the steps out so that the light changes smoothly.
+static void BLERemote_RunRamp() {
+	bool bReleased = !g_bHolding || (unsigned int)(g_timeMs - g_holdTime) >= BLEREMOTE_HOLD_TIMEOUT_MS;
+
+	if (bReleased)
+		g_bHolding = 0;
+#if ENABLE_LED_BASIC
+	if (g_ramp) {
+		int dir = g_ramp > 0 ? 1 : -1;
+		int cur = (int)LED_GetDimmer();
+
+		if (g_ramp * dir <= 8 && (++g_rampTick & 1))
+			return;
+		if ((dir > 0 && cur >= 100) || (dir < 0 && cur <= 1)) {
+			g_ramp = 0;
+			return;
+		}
+		g_ramp -= dir;
+		if (g_bRampActive) {
+			LED_SetDimmerForDisplayOnly(cur + dir);
+			apply_smart_light();
+		}
+		else {
+			// also turns the light on if that is configured
+			LED_SetDimmer(cur + dir);
+			g_bRampActive = 1;
+		}
+		return;
+	}
+#endif
+	if (bReleased && g_bRampActive)
+		BLERemote_StopRamp();
+}
+
+static void BLERemote_ProcessHeld(const bleRemoteItem_t *it) {
+	const bleRemoteFrame_t *f = &it->frame;
+	int steps = 1;
+
+	if (g_bHolding && g_holdCommand == f->command) {
+		steps = (uint8_t)(f->counter - g_holdCounter);
+		if (steps > BLEREMOTE_HOLD_MAX_STEPS)
+			steps = BLEREMOTE_HOLD_MAX_STEPS;
+	}
+	else {
+		BLERemote_StopRamp();
+		ADDLOG_INFO(LOG_FEATURE_DRV, "BLERemote: button 0x%02X (%s) held, rssi %i%s",
+			f->command, BLERemote_ButtonName(f->command), it->rssi, f->scrambleOK ? "" : " [check mismatch]");
+	}
+	g_bHolding = 1;
+	g_holdCommand = f->command;
+	g_holdCounter = f->counter;
+	g_holdTime = g_timeMs;
+	if (g_bDefaults && (f->command == 0xCE || f->command == 0xEB)) {
+		int step = g_step > 1 ? g_step / 2 : 1;
+		g_ramp += (f->command == 0xCE ? step : -step) * steps;
+	}
+}
+
 static void BLERemote_Process(const bleRemoteItem_t *it) {
 	const bleRemoteFrame_t *f = &it->frame;
 	bool bRepeat = g_bHaveLast && !memcmp(g_lastMac, it->mac, 6)
@@ -179,6 +265,11 @@ static void BLERemote_Process(const bleRemoteItem_t *it) {
 	// once bound, other people's remotes must not disturb repeat detection
 	if (g_bBound && !bMine)
 		return;
+	if (f->held) {
+		if (bMine)
+			BLERemote_ProcessHeld(it);
+		return;
+	}
 
 	memcpy(g_lastMac, it->mac, 6);
 	g_last = *f;
@@ -194,6 +285,8 @@ static void BLERemote_Process(const bleRemoteItem_t *it) {
 		f->scrambleOK ? "" : " [check mismatch]", bMine ? "" : " - not bound, ignored");
 	if (!bMine)
 		return;
+	g_bHolding = 0;
+	BLERemote_StopRamp();
 	g_presses++;
 	if (g_bDefaults)
 		BLERemote_DefaultAction(f->command);
@@ -254,6 +347,7 @@ void DRV_BLERemote_RunFrame() {
 		g_queueTail = (g_queueTail + 1) % BLEREMOTE_QUEUE;
 		BLERemote_Process(&it);
 	}
+	BLERemote_RunRamp();
 }
 
 static int BLERemote_HexNibble(char c) {
@@ -364,6 +458,8 @@ void DRV_BLERemote_OnEverySecond() {
 void DRV_BLERemote_Init() {
 	g_queueTail = g_queueHead;
 	g_bHaveLast = 0;
+	g_bHolding = g_bRampActive = 0;
+	g_ramp = 0;
 
 	//cmddetail:{"name":"BLERemote_Bind","args":"[MAC]",
 	//cmddetail:"descr":"Accept button presses only from the BLE remote with this MAC, e.g. 112233445566. Until bound, presses are only logged.",
@@ -371,7 +467,7 @@ void DRV_BLERemote_Init() {
 	//cmddetail:"examples":"BLERemote_Bind 112233445566"}
 	CMD_RegisterCommand("BLERemote_Bind", Cmd_BLERemote_Bind, NULL);
 	//cmddetail:{"name":"BLERemote_Defaults","args":"[0or1][OptionalDimmerStep]",
-	//cmddetail:"descr":"Enables or disables built-in power and brightness actions. The BLERemote event fires either way.",
+	//cmddetail:"descr":"Enables or disables built-in power and brightness actions. A press changes brightness by the step, holding ramps it by half the step about 4 times a second. The BLERemote event fires either way.",
 	//cmddetail:"fn":"Cmd_BLERemote_Defaults","file":"driver/drv_bleRemote.c","requires":"",
 	//cmddetail:"examples":"BLERemote_Defaults 1 10"}
 	CMD_RegisterCommand("BLERemote_Defaults", Cmd_BLERemote_Defaults, NULL);
