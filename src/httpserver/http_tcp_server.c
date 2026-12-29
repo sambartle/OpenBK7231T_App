@@ -17,6 +17,14 @@
 // The larger stack size for handling HTTP request is needed, for example, for commands
 // See: https://github.com/openshwprojects/OpenBK7231T_App/issues/314
 #define HTTP_CLIENT_STACK_SIZE 8192
+// free heap needed before another HTTP client is accepted
+#define HTTP_MIN_FREE_HEAP			(26 * 1024)
+// a lone client may go lower, so that the page stays reachable when memory is short
+#define HTTP_MIN_FREE_HEAP_SINGLE	(16 * 1024)
+#if PLATFORM_BL602
+static volatile int g_httpClients = 0;
+#define HTTP_HAS_ROOM() (xPortGetFreeHeapSize() >= (g_httpClients > 0 ? HTTP_MIN_FREE_HEAP : HTTP_MIN_FREE_HEAP_SINGLE))
+#endif
 
 #if PLATFORM_XR809 || PLATFORM_XR872
 
@@ -79,7 +87,21 @@ static void tcp_client_thread(beken_thread_arg_t arg)
 	request.receivedLenmax = INCOMING_BUFFER_SIZE - 2;
 	request.responseCode = HTTP_RESPONSE_OK;
 #if PLATFORM_BL602
+	// A client that connects and then goes silent (browser pre-connect, WiFi dropout) would otherwise
+	// hold this thread, its stack, its buffers and the socket forever.
+	struct timeval tv;
+	tv.tv_sec = 5;
+	tv.tv_usec = 0;
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof(tv));
 	request.receivedLen = recv(fd, request.received, request.receivedLenmax, 0);
+	if (request.receivedLen <= 0)
+	{
+		goto exit;
+	}
+	// a real request: allow longer gaps for uploads and OTA
+	tv.tv_sec = 20;
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
 	request.received[request.receivedLen] = 0;
 #else
 	request.receivedLen = 0;
@@ -138,6 +160,11 @@ exit:
 		os_free(reply);
 
 	lwip_close(fd);
+#if PLATFORM_BL602
+	taskENTER_CRITICAL();
+	g_httpClients--;
+	taskEXIT_CRITICAL();
+#endif
 
 #if DISABLE_SEPARATE_THREAD_FOR_EACH_TCP_CLIENT
 
@@ -199,6 +226,23 @@ static void tcp_server_thread(beken_thread_arg_t arg)
 				// and we MUST get some IDLE thread time, else
 				// thread resources are not deleted.
 				rtos_delay_milliseconds(20);
+#if PLATFORM_BL602
+				// Each client takes about 12 KB. Keep enough free for WiFi, MQTT and BLE: wait for
+				// earlier clients to finish, and turn this one away if they do not.
+				for (int wait = 0; wait < 60 && !HTTP_HAS_ROOM(); wait++)
+				{
+					rtos_delay_milliseconds(50);
+				}
+				if (!HTTP_HAS_ROOM())
+				{
+					lwip_close(client_fd);
+					client_fd = -1;
+					continue;
+				}
+				taskENTER_CRITICAL();
+				g_httpClients++;
+				taskEXIT_CRITICAL();
+#endif
 				// Create separate thread for client
 				if (kNoErr !=
 #if PLATFORM_XR809
@@ -222,6 +266,11 @@ static void tcp_server_thread(beken_thread_arg_t arg)
 					ADDLOG_DEBUG(LOG_FEATURE_HTTP, "TCP Client %s:%d thread creation failed! fd: %d", client_ip_str, client_addr.sin_port, client_fd);
 					lwip_close(client_fd);
 					client_fd = -1;
+#if PLATFORM_BL602
+					taskENTER_CRITICAL();
+					g_httpClients--;
+					taskEXIT_CRITICAL();
+#endif
 				}
 #endif
 			}

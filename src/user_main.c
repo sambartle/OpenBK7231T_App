@@ -849,6 +849,18 @@ void Main_OnEverySecond()
 		g_secondsSpentInLowMemoryWarning = 0;
 	}
 #endif
+#if PLATFORM_BL602 && !PLATFORM_BL_NEW
+	// nothing works reliably with this little memory, a restart is better than a hang
+	if (xPortGetFreeHeapSize() < 6 * 1024) {
+		if (++g_secondsSpentInLowMemoryWarning > 60) {
+			ADDLOGF_ERROR("Out of memory for a minute, restarting");
+			HAL_RebootModule();
+		}
+	}
+	else {
+		g_secondsSpentInLowMemoryWarning = 0;
+	}
+#endif
 	if (bSafeMode == 0) {
 		const char* ip = HAL_GetMyIPString();
 		// this will return non-zero if there were any changes

@@ -15,6 +15,17 @@ struct bflb_device_s* wdg;
 #define bl_timer_delay_us bflb_mtimer_delay_us
 #endif
 
+#if !PLATFORM_BL_NEW
+// The SDK default loops forever here, so a single failed allocation freezes whichever task asked for
+// memory (for example the HTTP server) until the next power cycle. Returning lets malloc give back NULL,
+// which the callers can handle.
+volatile int g_mallocFailCount = 0;
+void vApplicationMallocFailedHook(void)
+{
+	g_mallocFailCount++;
+}
+#endif
+
 void HAL_RebootModule()
 {
 	hal_reboot();
