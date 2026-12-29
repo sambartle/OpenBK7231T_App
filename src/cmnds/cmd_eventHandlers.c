@@ -238,6 +238,8 @@ int EVENT_ParseEventName(const char *s) {
 		return CMD_EVENT_ON_DISCOVERY;
 	if (!stricmp(s, "RC"))
 		return CMD_EVENT_RC;
+	if (!stricmp(s, "BLERemote"))
+		return CMD_EVENT_BLEREMOTE;
 	if (isdigit((unsigned char)*s)) {
 		return atoi(s);
 	}

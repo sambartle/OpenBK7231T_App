@@ -175,6 +175,8 @@ enum EventCode {
 
 	CMD_EVENT_RC,
 
+	CMD_EVENT_BLEREMOTE, // Argument: button code
+
 	// must be lower than 256
 	CMD_EVENT_MAX_TYPES
 };

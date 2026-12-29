@@ -49,3 +49,26 @@ if [ -f "$LWIP_MK" ]; then
 else
 	echo "PREBUILD BL602: WARN lwip component makefile not found: $LWIP_MK"
 fi
+
+# BLE remote variant: the SDK app is built without BLE by default. These edits only take effect
+# when make is called with OBK_VARIANT=11, other variants still build exactly as before.
+BL602_APP="sdk/OpenBL602/customer_app/bl602_sharedApp"
+if grep -q 'OBK_BLE_REMOTE' "$BL602_APP/Makefile"; then
+	echo "PREBUILD BL602: BLE variant support already present"
+else
+	echo "PREBUILD BL602: adding BLE variant support"
+	sed -i 's@^CONFIG_BT:=0@ifeq ($(OBK_VARIANT),11)\
+CONFIG_BT:=1\
+CONFIG_BLECONTROLLER_LIB:=m0s1s\
+CONFIG_BT_STACK_CLI:=0\
+CONFIG_BLE_STACK_DBG_PRINT:=0\
+CONFIG_BT_GATT_CLIENT:=0\
+else\
+CONFIG_BT:=0\
+endif@' "$BL602_APP/proj_config.mk"
+	sed -i 's@^include $(BL60X_SDK_PATH)/make_scripts_riscv/project.mk@# OBK_BLE_REMOTE\
+ifeq ($(CONFIG_BT),1)\
+INCLUDE_COMPONENTS += blecontroller_602_$(CONFIG_BLECONTROLLER_LIB) blestack\
+endif\
+&@' "$BL602_APP/Makefile"
+fi

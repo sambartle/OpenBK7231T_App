@@ -9,6 +9,11 @@ COMPONENT_PRIV_INCLUDEDIRS :=
 CPPFLAGS += -DOBK_VARIANT=${OBK_VARIANT} -Wno-undef
 CXXFLAGS += -Wno-delete-non-virtual-dtor -Wno-error=format
 
+# BLE remote variant: the BLE headers need the same options as the BLE stack build
+ifeq ($(CONFIG_BT),1)
+include $(BL60X_SDK_PATH)/components/network/ble/ble_common.mk
+endif
+
 ## This component's src 
 COMPONENT_SRCS := 
 

@@ -989,9 +989,15 @@ typedef enum {
 		hprintf255(request, "<h5>Reboot reason: %i - %s</h5>", g_rebootReason, s);
 	}
 #elif PLATFORM_BL602 && !PLATFORM_BL_NEW
+	extern volatile int g_mallocFailCount;
 	char reason[26];
 	bl_sys_rstinfo_getsting(reason);
 	hprintf255(request, "<h5>Reboot reason: %s</h5>", reason);
+#if ENABLE_DRIVER_BLEREMOTE
+	hprintf255(request, "<h5>Free memory: %i, lowest since boot: %i, sockets: %i/%i, failed allocations: %i</h5>",
+		(int)xPortGetFreeHeapSize(), (int)xPortGetMinimumEverFreeHeapSize(),
+		LWIP_GetActiveSockets(), LWIP_GetMaxSockets(), g_mallocFailCount);
+#endif
 #elif PLATFORM_LN882H || PLATFORM_LN8825
 	// type is chip_reboot_cause_t
 	g_rebootReason = ln_chip_get_reboot_cause();

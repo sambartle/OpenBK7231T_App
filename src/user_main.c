@@ -9,6 +9,9 @@
 #include "new_common.h"
 
 //#include "driver/drv_ir.h"
+#if ENABLE_DRIVER_BLEREMOTE
+#include "driver/drv_bleRemote.h"
+#endif
 #include "driver/drv_public.h"
 #include "driver/drv_bl_shared.h"
 //#include "ir/ir_local.h"
@@ -774,6 +777,9 @@ void Main_OnEverySecond()
 #endif
 #elif PLATFORM_BL602 && !PLATFORM_BL_NEW
 		get_tsen_adc(&g_wifi_temperature, 0);
+#if ENABLE_DRIVER_BLEREMOTE
+		BLERemote_FilterTemperature(&g_wifi_temperature);
+#endif
 #elif PLATFORM_LN882H
 		// this is set externally, I am just leaving comment here
 #elif PLATFORM_W800 || PLATFORM_W600

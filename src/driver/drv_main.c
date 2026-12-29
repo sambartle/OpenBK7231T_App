@@ -8,6 +8,7 @@
 #include "drv_cse7766.h"
 #include "drv_ir.h"
 #include "drv_rc.h"
+#include "drv_bleRemote.h"
 #include "drv_local.h"
 #include "drv_ntp.h"
 #include "drv_deviceclock.h"
@@ -1709,6 +1710,22 @@ static driver_t g_drivers[] = {
 	NULL,                  // onChannelChanged
 	IR_Proxy_HA_Discovery, // onHassDiscovery
 	false,                 // loaded
+	},
+#endif
+#if ENABLE_DRIVER_BLEREMOTE
+	//drvdetail:{"name":"BLERemote",
+	//drvdetail:"title":"BLE LED remote",
+	//drvdetail:"descr":"Receives NS-2101-2.4G style BLE broadcast LED remotes using the chip's own radio. Bind a remote with `BLERemote_Bind`. Raises a `BLERemote` event with the button code.",
+	//drvdetail:"requires":""}
+	{ "BLERemote",                           // Driver Name
+	DRV_BLERemote_Init,                      // Init
+	DRV_BLERemote_OnEverySecond,             // onEverySecond
+	DRV_BLERemote_AppendInformationToHTTPIndexPage, // appendInformationToHTTPIndexPage
+	DRV_BLERemote_RunFrame,                  // runQuickTick
+	DRV_BLERemote_Deinit,                    // stopFunction
+	NULL,                                    // onChannelChanged
+	NULL,                                    // onHassDiscovery
+	false,                                   // loaded
 	},
 #endif
 	//{ "", NULL, NULL, NULL, NULL, NULL, NULL, NULL, false },

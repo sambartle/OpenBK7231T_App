@@ -15,6 +15,7 @@
 #define OBK_VARIANT_BTPROXY						8
 #define OBK_VARIANT_XR806_DCDC					9
 #define OBK_VARIANT_XIAOMI_COMPACT4				10
+#define OBK_VARIANT_BLEREMOTE					11
 #define OBK_VARIANT_ESP2M						1
 #define OBK_VARIANT_ESP4M						2
 #define OBK_VARIANT_ESP2M_BERRY					3
@@ -271,13 +272,40 @@
 //#undef ENABLE_DRIVER_CSE7766
 //#undef ENABLE_DRIVER_BL0937
 //#undef ENABLE_DRIVER_BL0942
+#if (OBK_VARIANT == OBK_VARIANT_BLEREMOTE)
+// Minimal build: PWM/relay light control, MQTT, Home Assistant, web page and the BLE remote.
+// The BLE stack needs the flash and RAM that the optional drivers would use.
+#define ENABLE_DRIVER_BLEREMOTE					1
+#undef ENABLE_DRIVER_BL0937
+#undef ENABLE_DRIVER_BL0942
+#undef ENABLE_DRIVER_CSE7766
+#undef ENABLE_DRIVER_DHT
+#undef ENABLE_DRIVER_BRIDGE
+#undef ENABLE_DRIVER_CHT83XX
+#undef ENABLE_DRIVER_DS1820
+#undef ENABLE_TASMOTADEVICEGROUPS
+#undef ENABLE_NTP
+#undef ENABLE_CALENDAR_EVENTS
+#undef ENABLE_DRIVER_LED
+#undef ENABLE_DRIVER_WEMO
+#undef ENABLE_DRIVER_DDP
+#undef ENABLE_DRIVER_SSDP
+#undef ENABLE_DRIVER_MDNS
+#undef ENABLE_DRIVER_SM16703P
+#undef ENABLE_DRIVER_PIXELANIM
+#else
 #define ENABLE_DRIVER_IRREMOTEESP				1
+#endif
 //#endif
 //#define ENABLE_DRIVER_NEO6M						1
+#if (OBK_VARIANT != OBK_VARIANT_BLEREMOTE)
 #define ENABLE_DRIVER_TINYIR_NEC				1
+#endif
 // allow testing, remove before merging
 //#define ENABLE_DRIVER_DCF77					1
+#if (OBK_VARIANT != OBK_VARIANT_BLEREMOTE)
 #define ENABLE_DRIVER_IR_PROXY					1
+#endif
 
 #elif PLATFORM_BEKEN
 

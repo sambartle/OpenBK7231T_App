@@ -10,6 +10,9 @@
 #include "../hal/hal_flashVars.h"
 #include "../littlefs/our_lfs.h"
 #include "lwip/sockets.h"
+#if ENABLE_DRIVER_BLEREMOTE
+#include "../driver/drv_bleRemote.h"
+#endif
 #if ENABLE_BT_PROXY
 #include "../hal/hal_bt_proxy.h"
 #endif
@@ -205,6 +208,9 @@ static int http_rest_post(http_request_t* request) {
 		OTA_IncrementProgress(1);
 #if ENABLE_BT_PROXY
 		HAL_BTProxy_StopScan();
+#endif
+#if ENABLE_DRIVER_BLEREMOTE
+		HAL_BLEScan_Stop();
 #endif
 #if ENABLE_DRIVER_XIAOMI_COMPACT4 && !defined(OBK_DISABLE_ALL_DRIVERS)
 		DRV_ShutdownAllDrivers();

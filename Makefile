@@ -36,6 +36,8 @@ OBK_VARIANT = 8
 else ifeq ($(VARIANT),xiaomiCompact4)
 OBK_VARIANT = 10
 ESP_FSIZE = 4MB
+else ifeq ($(VARIANT),bleRemote)
+OBK_VARIANT = 11
 else ifeq ($(VARIANT),2M)
 OBK_VARIANT = 1
 ESP_FSIZE = 2MB
@@ -555,6 +557,10 @@ build-BK7231: $(SDK_PATH)/apps/$(APP_NAME)
 OpenBL602: prebuild_OpenBL602 sdk/OpenBL602/customer_app/bl602_sharedApp/bl602_sharedApp/shared
 	$(MAKE) -C sdk/OpenBL602/customer_app/bl602_sharedApp USER_SW_VER=$(APP_VERSION) OBK_VARIANT=$(OBK_VARIANT) CONFIG_CHIP_NAME=BL602 CONFIG_LINK_ROM=1 -j $(shell nproc)
 	$(MAKE) -C sdk/OpenBL602/customer_app/bl602_sharedApp USER_SW_VER=$(APP_VERSION) OBK_VARIANT=$(OBK_VARIANT) CONFIG_CHIP_NAME=BL602 bins
+	@# FW partition is 0xC8000 bytes including a 4K header, and the SDK does not check it
+	@sz=$$(stat -c %s sdk/OpenBL602/customer_app/bl602_sharedApp/build_out/bl602_sharedApp.bin); \
+	echo "BL602 firmware size $$sz of 815104 bytes"; \
+	if [ $$sz -gt 815104 ]; then echo "ERROR: firmware does not fit in the BL602 FW partition"; exit 1; fi
 	mkdir -p output/$(APP_VERSION)
 	cp sdk/OpenBL602/customer_app/bl602_sharedApp/build_out/bl602_sharedApp.bin output/$(APP_VERSION)/OpenBL602_$(APP_VERSION).bin
 	cp sdk/OpenBL602/customer_app/bl602_sharedApp/build_out/ota/dts40M_pt2M_boot2release_ef4015/FW_OTA.bin output/$(APP_VERSION)/OpenBL602_$(APP_VERSION)_OTA.bin
